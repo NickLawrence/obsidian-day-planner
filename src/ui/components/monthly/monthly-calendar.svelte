@@ -43,19 +43,10 @@
     {/each}
   </div>
 
-  <div class="calendar-container">
-    <Calendar {displayedActivities} showWeeklyGoals={true} />
-  </div>
+  <Calendar {displayedActivities} showWeeklyGoals={true} />
 </div>
 
 <style>
-  .monthly-calendar-view {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-    min-height: 0;
-  }
-
   .activity-filters {
     display: flex;
     flex-wrap: wrap;
@@ -83,10 +74,5 @@
     color: var(--text-on-accent);
     background: var(--interactive-accent);
     border-color: var(--interactive-accent);
-  }
-
-  .calendar-container {
-    flex: 1;
-    min-height: 0;
   }
 </style>

@@ -106,10 +106,6 @@
     min-height: 0;
   }
 
-  .dashboard-content :global(.monthly-calendar-view) {
-    min-height: 100%;
-  }
-
   .embedded-dashboard {
     display: flex;
     flex-direction: column;
