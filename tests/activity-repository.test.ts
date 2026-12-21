@@ -20,12 +20,15 @@ import { getRenderKey } from "../src/util/task-utils";
 
 const dialogs = vi.hoisted(() => ({
   values: vi.fn(),
+  form: vi.fn(),
   confirm: vi.fn(),
   choice: 0,
+  suggestion: "",
   shown: [] as string[],
 }));
 vi.mock("../src/ui/activity-attributes-modal", () => ({
   askForActivityAttributes: dialogs.values,
+  askForActivityForm: dialogs.form,
 }));
 vi.mock("../src/ui/confirmation-modal", () => ({
   askForConfirmation: dialogs.confirm,
@@ -43,7 +46,9 @@ vi.mock("../src/ui/SingleSuggestModal", () => ({
     open() {
       const suggestions = this.props.getSuggestions("");
       dialogs.shown = suggestions.map(({ text }) => text);
-      const choice = suggestions[dialogs.choice];
+      const choice =
+        suggestions.find(({ text }) => text === dialogs.suggestion) ??
+        suggestions[dialogs.choice];
       if (choice) this.props.onChooseSuggestion(choice);
       this.props.onClose();
     }
@@ -51,6 +56,7 @@ vi.mock("../src/ui/SingleSuggestModal", () => ({
 }));
 
 vi.mock("obsidian", () => ({
+  Notice: vi.fn(),
   parseYaml: (contents: string) => load(contents, { schema: JSON_SCHEMA }),
   stringifyYaml: dump,
 }));
@@ -121,9 +127,12 @@ describe("one vault backend for the plugin and companion", () => {
     vi.unstubAllGlobals();
     localStorage.clear();
     dialogs.values.mockReset();
+    dialogs.form.mockReset();
     dialogs.confirm.mockReset();
     dialogs.choice = 0;
+    dialogs.suggestion = "";
     dialogs.shown = [];
+    vi.useRealTimers();
   });
   it("starts in the companion, finishes in the plugin, and uses the same history after reload", async () => {
     const { contents, companion, plugin, files } = sharedVault();
@@ -240,6 +249,34 @@ describe("one vault backend for the plugin and companion", () => {
     expect(
       (await companion.getActivities())[0].record.log![0].end,
     ).toBeUndefined();
+  });
+
+  it("restores the destination when the old clock cannot be saved across weeks", async () => {
+    const { companion, files } = sharedVault();
+    const old = createActivityRecord("walk", {}, "2026-10-04 23:00:00");
+    const previous = await companion.addActivity(old);
+    const other = createActivityRecord(
+      "game",
+      { name: "Game" },
+      "2026-10-05 00:05:00",
+    );
+    await companion.addActivity(other);
+    const writeFile = files.writeFile;
+    files.writeFile = async (path, contents, expected) => {
+      if (path === previous.path) throw new Error("Source write failed");
+      await writeFile(path, contents, expected);
+    };
+
+    const switchTime = "2026-10-05 00:15:00";
+    await expect(
+      companion.updateActivities(previous.path, ([record]) => [
+        finishActivityRecord(record, {}, switchTime),
+        createActivityRecord("read", { book: "Book" }, switchTime),
+      ]),
+    ).rejects.toThrow("Source write failed");
+    expect(
+      (await companion.getActivities()).map(({ record }) => record),
+    ).toEqual([old, other]);
   });
 
   it("moves corrected dates to ISO-year folders and appends to the latest destination", async () => {
@@ -513,5 +550,73 @@ describe("one vault backend for the plugin and companion", () => {
         .find((item) => item.log![0].start === "2026-10-06 10:00:00")!.log![0]
         .end,
     ).toBeUndefined();
+  });
+
+  it("switches the chosen active clock to a suggested activity at one backdated time", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 9, 5, 2, 0, 30));
+    const { companion, plugin } = sharedVault();
+    const old = await companion.addActivity(
+      createActivityRecord(
+        "read",
+        { book: "Book", "start-page": 1 },
+        "2026-10-04 23:00:00",
+      ),
+    );
+    const other = await companion.addActivity(
+      createActivityRecord("walk", {}, "2026-10-05 00:05:00"),
+    );
+    await plugin.loadActivities();
+    const editor = new ActivityEditor(
+      { vault: { getMarkdownFiles: () => [] } } as unknown as App,
+      plugin,
+    );
+    dialogs.suggestion = "read - Book";
+    dialogs.form.mockResolvedValueOnce(undefined);
+    await editor.switchActivity();
+    expect(
+      (await companion.getActivities()).map(({ record }) => record),
+    ).toEqual([old.record, other.record]);
+
+    dialogs.form.mockImplementationOnce(
+      async (_app, { sections, switchTime }) => {
+        expect(sections[0].title).toBe("Finish 📖 Read - Book");
+        expect(sections[1].initialValues.book).toBe("Book");
+        expect(switchTime.initialValue).toBe("2026-10-05T02:00:30");
+        expect(() =>
+          switchTime.validate("2026-10-05T02:00:30.000"),
+        ).not.toThrow();
+        expect(() => switchTime.validate("2026-10-04T22:59")).toThrow(
+          "at or after",
+        );
+        expect(() => switchTime.validate("2026-10-05T02:01")).toThrow("future");
+        const time = "2026-10-05T00:15";
+        switchTime.validate(time);
+        return {
+          time,
+          values: [
+            { "end-page": 10, quality: 8, notes: "Finished reading" },
+            { book: "Book", "start-page": 11 },
+          ],
+        };
+      },
+    );
+    await editor.switchActivity();
+    expect(dialogs.form).toHaveBeenCalledTimes(2);
+    const [finished, stillOpen, started] = await companion.getActivities();
+    expect(finished.path).toBe(old.path);
+    expect(finished.record).toMatchObject({
+      notes: "Finished reading",
+      quality: 8,
+      read: { book: "Book", "start-page": 1, "end-page": 10 },
+      log: [{ start: "2026-10-04 23:00:00", end: "2026-10-05 00:15:00" }],
+    });
+    expect(stillOpen).toEqual(other);
+    expect(started.path).toBe(other.path);
+    expect(started.record).toMatchObject({
+      read: { book: "Book", "start-page": 11 },
+      log: [{ start: "2026-10-05 00:15:00" }],
+    });
+    expect(started.record.log![0].end).toBeUndefined();
   });
 });

@@ -28,11 +28,7 @@ import {
   viewTypeLogSummary,
   viewTypeActivityQueue,
 } from "./constants";
-import {
-  createUpdateHandler,
-  getActivityNameFromUser,
-  getTextFromUser,
-} from "./create-update-handler";
+import { createUpdateHandler, getTextFromUser } from "./create-update-handler";
 import { createDumpMetadataCommand } from "./dump-metadata";
 import { currentTime } from "./global-store/current-time";
 import { settings } from "./global-store/settings";
@@ -83,7 +79,6 @@ import {
 import type { RemoteTask } from "./task-types";
 import { createGetTasksApi } from "./tasks-plugin";
 import type { ObsidianContext, OnUpdateFn, PointerDateTime } from "./types";
-import { askForActivityAttributes } from "./ui/activity-attributes-modal";
 import { renderActivityDashboardCodeBlock } from "./ui/activity-dashboard-code-block";
 import { renderActivityGoalsCodeBlock } from "./ui/activity-goals-code-block";
 import { renderActivityPlanCodeBlock } from "./ui/activity-plan-code-block";
@@ -102,12 +97,6 @@ import { DayPlannerSettingsTab } from "./ui/settings-tab";
 import TimelineView from "./ui/timeline-view";
 import { createUndoNotice } from "./ui/undo-notice";
 import {
-  buildActivityAttributeUpdate,
-  getActivityAttributeFields,
-  getActivityLabel,
-} from "./util/activity-definitions";
-import { getActivityFieldOptions } from "./util/activity-resources";
-import {
   createDayPlannerActivityApi,
   type DayPlannerActivityApi,
 } from "./util/activity-totals";
@@ -115,7 +104,6 @@ import { createEnvironmentHooks } from "./util/create-environment-hooks";
 import { createRenderMarkdown } from "./util/create-render-markdown";
 import { createShowPreview } from "./util/create-show-preview";
 import { notifyAboutStartedTasks } from "./util/notify-about-started-tasks";
-import { propsSchema, startActivityLog } from "./util/props";
 
 export default class DayPlanner extends Plugin {
   settings!: () => DayPlannerSettings;
@@ -250,7 +238,11 @@ export default class DayPlanner extends Plugin {
 
     this.api = createDayPlannerActivityApi(listProps);
 
-    this.activityEditor = new ActivityEditor(this.app, this.plannerData);
+    this.activityEditor = new ActivityEditor(
+      this.app,
+      this.plannerData,
+      this.api.getAllActivities,
+    );
 
     this.register(() => {
       listenerMiddleware.clearListeners();
@@ -342,70 +334,6 @@ export default class DayPlanner extends Plugin {
       this.initActivityQueueLeaf,
     );
   }
-
-  private startActivityWithSelection = async (activitySelection: {
-    activityName: string;
-    initialValues?: Record<string, string | number | undefined>;
-  }) => {
-    const activityName = activitySelection.activityName;
-
-    if (!activityName) {
-      return { started: false };
-    }
-
-    const trimmedName = activityName.trim();
-
-    if (trimmedName.length === 0) {
-      new Notice("Activity name cannot be empty");
-
-      return { started: false };
-    }
-
-    const startFields = getActivityAttributeFields(trimmedName, "start");
-    let attributeUpdates: Record<string, unknown> | undefined;
-
-    if (startFields.length > 0) {
-      const values = await askForActivityAttributes(this.app, {
-        title: `Start ${getActivityLabel(trimmedName)}`,
-        fields: startFields,
-        initialValues: activitySelection?.initialValues,
-        fieldOptions: getActivityFieldOptions(
-          this.app,
-          trimmedName,
-          startFields,
-          this.api.getAllActivities(),
-        ),
-      });
-
-      if (!values) {
-        return { started: false };
-      }
-
-      attributeUpdates = buildActivityAttributeUpdate(trimmedName, values);
-    }
-
-    const activity = propsSchema.parse(
-      startActivityLog({}, trimmedName, attributeUpdates),
-    ).activities?.[0];
-    isNotVoid(activity);
-    await this.plannerData.addActivity(activity);
-
-    new Notice(`Started activity "${trimmedName}"`);
-    return { started: true };
-  };
-
-  private startActivity = async () => {
-    const activitySelection = await getActivityNameFromUser(
-      this.app,
-      this.api.getAllActivities(),
-    );
-
-    if (!activitySelection) {
-      return;
-    }
-
-    await this.startActivityWithSelection(activitySelection);
-  };
 
   initWeeklyLeaf = async () => {
     await this.app.workspace.getLeaf("tab").setViewState({
@@ -577,13 +505,13 @@ export default class DayPlanner extends Plugin {
       id: "clock-in",
       icon: "play",
       name: "Clock in",
-      callback: this.startActivity,
+      callback: this.activityEditor.startActivity,
     });
 
     this.addCommand({
       id: "start-activity",
       name: "Start Activity",
-      callback: this.startActivity,
+      callback: this.activityEditor.startActivity,
     });
 
     this.addCommand({
@@ -591,6 +519,12 @@ export default class DayPlanner extends Plugin {
       id: "clock-out",
       name: "Clock out",
       callback: () => this.activityEditor.finishSelectedOpenActivity(),
+    });
+
+    this.addCommand({
+      id: "switch-activity",
+      name: "Switch activity",
+      callback: this.activityEditor.switchActivity,
     });
 
     this.addCommand({
@@ -882,7 +816,8 @@ export default class DayPlanner extends Plugin {
       dispatch,
       useSelector,
       getAllActivities: () => this.api.getAllActivities(),
-      startActivityWithSelection: this.startActivityWithSelection,
+      startActivityWithSelection:
+        this.activityEditor.startActivityWithSelection,
     };
 
     const componentContext = new Map<

@@ -1,7 +1,10 @@
 import type { App, Modal } from "obsidian";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { askForActivityAttributes } from "../src/ui/activity-attributes-modal";
+import {
+  askForActivityAttributes,
+  askForActivityForm,
+} from "../src/ui/activity-attributes-modal";
 
 const { modals } = vi.hoisted(() => ({ modals: [] as Modal[] }));
 
@@ -138,5 +141,50 @@ describe("activity draft protection", () => {
     click(modals[1], "Discard changes");
     await expect(result).resolves.toBeUndefined();
     expect(modal.containerEl.isConnected).toBe(false);
+  });
+});
+
+test("renders one shared switch time above both activity sections", async () => {
+  const validate = vi.fn((time: string) => {
+    if (!time) throw new Error("Enter a valid switch time.");
+  });
+  const result = askForActivityForm({} as App, {
+    title: "Switch activity",
+    submitLabel: "Switch activity",
+    switchTime: { initialValue: "2026-10-07T12:30:45", validate },
+    sections: [
+      {
+        title: "Finish first activity",
+        fields: [{ key: "name", label: "Name", type: "text" }],
+      },
+      {
+        title: "Start next activity",
+        fields: [{ key: "name", label: "Name", type: "text" }],
+        initialValues: { name: "Suggested name" },
+        fieldOptions: { name: ["Suggested name"] },
+      },
+    ],
+  });
+  const modal = modals[0];
+  const inputs = Array.from(modal.contentEl.querySelectorAll("input"));
+  expect(inputs).toHaveLength(3);
+  const [time, finish, start] = inputs;
+  expect(time.type).toBe("datetime-local");
+  expect(time.value.replace(/\.0+$/, "")).toBe("2026-10-07T12:30:45");
+  expect(document.activeElement).toBe(time);
+  expect(start.value).toBe("Suggested name");
+  expect(start.list?.id).toBeTruthy();
+
+  time.value = "";
+  click(modal, "Switch activity");
+  expect(validate).toHaveBeenLastCalledWith("");
+  expect(modal.containerEl.isConnected).toBe(true);
+
+  time.value = "2026-10-07T12:00";
+  finish.value = "Finished name";
+  click(modal, "Switch activity");
+  await expect(result).resolves.toEqual({
+    time: "2026-10-07T12:00",
+    values: [{ name: "Finished name" }, { name: "Suggested name" }],
   });
 });
