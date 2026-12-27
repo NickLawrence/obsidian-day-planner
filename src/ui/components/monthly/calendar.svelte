@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Moment } from "moment";
   import type { App } from "obsidian";
-  import { onMount, onDestroy } from "svelte";
+  import { onMount } from "svelte";
   import { derived, writable } from "svelte/store";
 
   import { getObsidianContext } from "../../../context/obsidian-context";
@@ -25,6 +25,7 @@
     mergeActivityDurationsWithGoals,
     type ActivityGoal,
   } from "../../../util/weekly-activity-goals";
+  import ActivityPie from "../activity-pie.svelte";
 
   export let displayedActivities: string[] | undefined = undefined;
   export let showWeeklyGoals = false;
@@ -52,16 +53,20 @@
     return obsidianApp as CalendarApp;
   }
 
-  let stopPlannerListener: (() => void) | undefined;
+  let now = window.moment();
 
   onMount(() => {
-    stopPlannerListener = plannerData.onChange(() => {
+    const stopPlannerListener = plannerData.onChange(() => {
       if (showWeeklyGoals) void loadGoalsForWeeks($weeks);
     });
-  });
+    const refreshTimer = setInterval(() => {
+      now = window.moment();
+    }, 60_000);
 
-  onDestroy(() => {
-    stopPlannerListener?.();
+    return () => {
+      clearInterval(refreshTimer);
+      stopPlannerListener();
+    };
   });
 
   const listProps = useSelector(selectListProps);
@@ -84,6 +89,8 @@
   const monthLabel = derived(currentMonth, ($month) =>
     $month.format("MMMM YYYY"),
   );
+  $: monthEnd = $currentMonth.clone().add(1, "month");
+  $: pieEnd = window.moment.min(monthEnd, now);
 
   const weeks = derived(currentMonth, ($month) => buildWeeks($month));
   const weeklyGoals = writable(new Map<number, ActivityGoal[]>());
@@ -501,6 +508,13 @@
       {/each}
     {/each}
   </div>
+  <ActivityPie
+    activities={$activities}
+    periodLabel={`${now.isSame($currentMonth, "month") ? "so far in" : "in"} ${$monthLabel}`}
+    rangeEnd={pieEnd}
+    rangeStart={$currentMonth}
+    title="Monthly activity time"
+  />
 </div>
 
 <style>
@@ -522,8 +536,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--size-4-3);
-
-    height: 100%;
     padding: var(--size-4-4);
   }
 

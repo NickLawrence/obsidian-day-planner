@@ -41,7 +41,12 @@
       <MonthlyCalendar />
     {:else if activeTab === "weekly"}
       <div class="embedded-dashboard">
-        <ActivityGoals {activityApi} {app} {plannerData} />
+        <ActivityGoals
+          {activityApi}
+          {app}
+          {plannerData}
+          showOtherActivityList={false}
+        />
         <ActivityPlan {plannerData} />
       </div>
     {:else}
@@ -99,10 +104,6 @@
     overflow: auto;
     flex: 1;
     min-height: 0;
-  }
-
-  .dashboard-content :global(.monthly-calendar-view) {
-    min-height: 100%;
   }
 
   .embedded-dashboard {

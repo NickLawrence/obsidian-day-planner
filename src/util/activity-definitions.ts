@@ -88,8 +88,7 @@ const activityDefinitions: ActivityDefinition[] = [
           key: "start-page",
           label: "Start page",
           type: "number",
-          required: true,
-          min: 1,
+          required: true
         },
       ],
       end: [
@@ -97,8 +96,7 @@ const activityDefinitions: ActivityDefinition[] = [
           key: "end-page",
           label: "End page",
           type: "number",
-          required: true,
-          min: 1,
+          required: true
         },
       ],
       ranges: [
@@ -456,6 +454,14 @@ const activityDefinitions: ActivityDefinition[] = [
     group: "bed",
     emoji: "🛏️",
     plan: { defaultHours: 56, maxHours: 70 },
+  },
+  {
+    name: "relax",
+    priority: -10,
+    label: "Relax",
+    group: "bed",
+    emoji: "🛋️",
+    plan: { defaultHours: 4, maxHours: 20 },
   },
   {
     name: "ride",

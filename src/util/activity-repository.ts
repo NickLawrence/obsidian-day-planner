@@ -183,8 +183,33 @@ export class ActivityRepository {
         expected: previous.contents,
       });
     }
-    // Copy moved rows first. Cross-file moves cannot be atomic on all document providers.
-    for (const write of [...writes.slice(1), writes[0]])
-      await this.files.writeFile(write.path, write.contents, write.expected);
+    // Write destinations first and restore them if a later write fails.
+    const written: typeof writes = [];
+    try {
+      for (const write of [...writes.slice(1), writes[0]]) {
+        await this.files.writeFile(write.path, write.contents, write.expected);
+        written.push(write);
+      }
+    } catch (error) {
+      const rollbackErrors = [];
+      for (const write of written.reverse()) {
+        try {
+          await this.files.writeFile(
+            write.path,
+            write.expected ?? writeActivityFile([], this.yaml),
+            write.contents,
+          );
+        } catch (rollbackError) {
+          rollbackErrors.push(rollbackError);
+        }
+      }
+      if (rollbackErrors.length) {
+        throw new AggregateError(
+          [error, ...rollbackErrors],
+          "The activity update could not be completed or restored. Check the activity files.",
+        );
+      }
+      throw error;
+    }
   }
 }
