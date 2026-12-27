@@ -156,7 +156,7 @@ const activityDefinitions: ActivityDefinition[] = [
   },
   {
     name: "movie",
-    priority: 10,
+    priority: 20,
     label: "Movie",
     group: "media",
     emoji: "📺",
@@ -177,7 +177,7 @@ const activityDefinitions: ActivityDefinition[] = [
   },
   {
     name: "tv",
-    priority: 10,
+    priority: 20,
     label: "TV",
     startSuggestionLimit: 10,
     group: "media",
@@ -195,7 +195,7 @@ const activityDefinitions: ActivityDefinition[] = [
   },
   {
     name: "theater",
-    priority: 10,
+    priority: 80,
     label: "Theater",
     group: "media",
     emoji: "📽️",
@@ -272,7 +272,7 @@ const activityDefinitions: ActivityDefinition[] = [
   },
   {
     name: "piano",
-    priority: 40,
+    priority: 80,
     label: "Piano",
     group: "media",
     emoji: "🎹",
